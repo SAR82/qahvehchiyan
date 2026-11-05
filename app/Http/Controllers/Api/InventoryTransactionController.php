@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use App\Services\FinancialLedgerService;
 use App\Services\LowStockNotifier;
+use App\Services\PriceSuggestionService;
 
 class InventoryTransactionController extends Controller
 {
@@ -30,35 +31,36 @@ class InventoryTransactionController extends Controller
         return $query->latest('inventory_transactions.created_at')->get();
     }
 
-    public function store(Request $request)
+public function store(Request $request)
     {
         $data = $request->validate([
-            'item_id' => ['required', Rule::exists('inventory_items', 'id')],
+            'item_id' => ['required', Rule::exists('inventory_items', 'id')->where('cafe_id', $request->user()->cafe_id)],
             'type' => ['required', Rule::in([
                 'purchase', 'return', 'adjustment', 'sale_deduction', 'waste', 'damage', 'manual_out',
             ])],
-            'quantity' => ['required', 'numeric'],
+            // تنظیم موجودی = موجودی نهایی (صفر مجاز، منفی نه)؛ بقیه‌ی انواع فقط مقدار مثبت
+            'quantity' => ['required', 'numeric', $request->input('type') === 'adjustment' ? 'min:0' : 'gt:0'],
             'unit_cost' => ['nullable', 'numeric', 'min:0'],
             'supplier' => ['nullable', 'string', 'max:255'],
             'reference_number' => ['nullable', 'string', 'max:255'],
             'note' => ['nullable', 'string'],
         ]);
 
-        $item = InventoryItem::findOrFail($data['item_id']);
+        $transaction = DB::transaction(function () use ($data, $request) {
+            // خواندن و قفل موجودی داخل تراکنش، تا پرداخت یا تراکنش هم‌زمان روی همین کالا
+            // موجودی را زیر دست ما عوض نکند (lost update)
+            $item = InventoryItem::whereKey($data['item_id'])->lockForUpdate()->firstOrFail();
 
-        if ($data['type'] === 'adjustment') {
-            // برای تنظیم دستی، مقدار وارد شده = موجودی نهایی مطلوب است
-            $quantity = $data['quantity'] - $item->current_stock;
-        } else {
-            $decreasingTypes = ['sale_deduction', 'waste', 'damage', 'manual_out'];
-            $quantity = $data['quantity'];
-
-            if (in_array($data['type'], $decreasingTypes) && $quantity > 0) {
-                $quantity = -$quantity;
+            if ($data['type'] === 'adjustment') {
+                // برای تنظیم دستی، مقدار وارد شده = موجودی نهایی مطلوب است
+                $quantity = $data['quantity'] - $item->current_stock;
+            } else {
+                $decreasingTypes = ['sale_deduction', 'waste', 'damage', 'manual_out'];
+                $quantity = in_array($data['type'], $decreasingTypes, true)
+                    ? -$data['quantity']
+                    : $data['quantity'];
             }
-        }
 
-        $transaction = DB::transaction(function () use ($item, $data, $quantity, $request) {
             $newStock = $item->current_stock + $quantity;
 
             $transaction = InventoryTransaction::create([
@@ -75,12 +77,27 @@ class InventoryTransactionController extends Controller
 
             $item->current_stock = $newStock;
             $item->save();
-            
+
             $transaction->setRelation('item', $item);
             app(FinancialLedgerService::class)->recordInventoryPurchase($transaction);
 
             return $transaction;
         });
+
+        $item = $transaction->item;
+
+        // قیمت پیشنهادی (اگر اعمال کرده‌ای؛ وگرنه این بلوک و متغیرهایش را حذف کن)
+        $suggestions = [];
+        if ($data['type'] === 'purchase' && ! empty($data['unit_cost'])) {
+            try {
+                $suggestions = app(\App\Services\PriceSuggestionService::class)
+                    ->forPurchase($request->user()->cafe, $item->id, $transaction->id);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+        $canSeePrices = in_array($request->user()->role, ['owner', 'manager'], true);
+
         // پیامک هشدار بعد از ارسال پاسخ اجرا می‌شود
         $itemId = $item->id;
         dispatch(function () use ($itemId) {
@@ -90,6 +107,9 @@ class InventoryTransactionController extends Controller
             }
         })->afterResponse();
 
-        return response()->json($transaction->load('item'), 201);
+        return response()->json(array_merge(
+            $transaction->load('item')->toArray(),
+            ['price_suggestions' => $canSeePrices ? $suggestions : []]
+        ), 201);
     }
 }

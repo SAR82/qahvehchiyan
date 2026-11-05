@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'cafe.subscription.active' => \App\Http\Middleware\EnsureCafeSubscriptionActive::class,
             'check.permission' => \App\Http\Middleware\CheckPermission::class,
             'active.user' => \App\Http\Middleware\EnsureActiveUser::class,
+            'admin.role' => \App\Http\Middleware\EnsureAdminRole::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

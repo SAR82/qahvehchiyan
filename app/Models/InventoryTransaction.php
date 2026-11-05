@@ -15,7 +15,7 @@ class InventoryTransaction extends Model
     {
         return [
             'quantity' => 'decimal:3',
-            'unit_cost' => 'decimal:2',
+            'unit_cost' => 'decimal:6',
             'is_flagged' => 'boolean',
         ];
     }

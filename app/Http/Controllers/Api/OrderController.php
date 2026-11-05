@@ -391,23 +391,84 @@ class OrderController extends Controller
         return $order->load('items.product', 'payments', 'invoice', 'orderType', 'table', 'discountCode');
     }
 
+/**
+     * لغو سفارش.
+     * - داخل تراکنش و با قفل ردیف سفارش؛ همان قفلی که پرداخت (PaymentController@store) می‌گیرد،
+     *   پس لغو و پرداخت هم‌زمان پشت سر هم اجرا می‌شوند و وضعیت اشتباه ثبت نمی‌شود.
+     * - اگر سفارش قبلاً پرداخت شده باشد (انبار کسر شده)، مصرف خالص مواد به انبار برمی‌گردد.
+     * - برگشت پول جداست و با دکمه‌ی «برگشت وجه» (PaymentController@refund) انجام می‌شود.
+     */
     public function cancel(Request $request, Order $order)
     {
         $this->authorizeSameCafe($request, $order);
 
-        if ($order->status === 'paid' || ($order->status === 'pending' && $order->paidTotal() > 0)) {
-            $order->status = 'cancelled_after_payment';
-        } elseif ($order->status === 'pending') {
-            $order->status = 'cancelled_before_payment';
-        } else {
-            return response()->json([
-                'message' => 'این سفارش قابل لغو نیست.',
-            ], 422);
+        $result = DB::transaction(function () use ($order, $request) {
+            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if (! in_array($order->status, ['pending', 'paid'], true)) {
+                return null;
+            }
+
+            $wasPaid = $order->hasBeenPaid();
+
+            $order->status = $wasPaid ? 'cancelled_after_payment' : 'cancelled_before_payment';
+            $order->save();
+
+            if ($wasPaid) {
+                $this->returnStockForCancelledOrder($order, $request->user()->id);
+            }
+
+            return $order;
+        });
+
+        if (! $result) {
+            return response()->json(['message' => 'این سفارش قابل لغو نیست.'], 422);
         }
 
-        $order->save();
+        return $result;
+    }
 
-        return $order;
+    /**
+     * مصرف خالص انبار برای این سفارش را برمی‌گرداند.
+     * مبنا خود تراکنش‌های انبار است (کسر فروش + تعدیل‌های ویرایش + برگشت‌های قبلی)، نه رسپی فعلی؛
+     * پس اگر رسپی بعد از پرداخت عوض شده باشد هم دقیقاً همان چیزی برمی‌گردد که کم شده بود.
+     */
+    protected function returnStockForCancelledOrder(Order $order, int $userId): void
+    {
+        $netByItem = InventoryTransaction::where('reference_order_id', $order->id)
+            ->selectRaw('item_id, SUM(quantity) as net')
+            ->groupBy('item_id')
+            ->pluck('net', 'item_id');
+
+        foreach ($netByItem as $itemId => $net) {
+            $net = (float) $net;
+
+            // net منفی یعنی از انبار کم شده؛ فقط همان را برمی‌گردانیم
+            if ($net >= -0.0005) {
+                continue;
+            }
+
+            $inventoryItem = InventoryItem::where('id', $itemId)->lockForUpdate()->first();
+
+            if (! $inventoryItem) {
+                continue;
+            }
+
+            $returnQty = -$net;
+
+            InventoryTransaction::create([
+                'item_id' => $inventoryItem->id,
+                'type' => 'return',
+                'quantity' => $returnQty,
+                'reference_order_id' => $order->id,
+                'created_by' => $userId,
+                'note' => 'برگشت مواد بر اثر لغو سفارش #' . ($order->order_number ?? $order->id),
+                'is_flagged' => false,
+            ]);
+
+            $inventoryItem->current_stock = (float) $inventoryItem->current_stock + $returnQty;
+            $inventoryItem->save();
+        }
     }
 
     protected function authorizeSameCafe(Request $request, Order $order): void

@@ -8,8 +8,21 @@ use App\Models\FinancialTransaction;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
+
+
+
 class FinancialTransactionController extends Controller
 {
+
+    private const DEFAULT_EXPENSE_CATEGORIES = [
+        'اجاره',
+        'حقوق و دستمزد',
+        'بیمه و مالیات کارکنان',
+        'قبض',
+        'تعمیر و نگهداری تجهیزات',
+        'تبلیغات و بازاریابی',
+        'مالیات و عوارض',
+    ];
     public function index(Request $request)
     {
         $query = FinancialTransaction::where('cafe_id', $request->user()->cafe_id)
@@ -32,6 +45,15 @@ class FinancialTransactionController extends Controller
             'occurred_at' => ['nullable', 'date'],
         ]);
 
+        $data['category_name'] = trim(preg_replace('/\s+/u', ' ', str_replace(['ي', 'ك'], ['ی', 'ک'], $data['category_name'])));
+ 
+        if ($data['category_name'] === '') {
+            return response()->json([
+                'message' => 'نام دسته‌بندی الزامی است.',
+                'errors' => ['category_name' => ['نام دسته‌بندی الزامی است.']],
+            ], 422);
+        }
+
         $cafeId = $request->user()->cafe_id;
 
         $category = FinancialCategory::firstOrCreate(
@@ -52,6 +74,29 @@ class FinancialTransactionController extends Controller
 
         return response()->json($tx->load('category'), 201);
     }
+
+        public function categories(Request $request)
+    {
+        $type = $request->validate([
+            'type' => ['required', Rule::in(['income', 'expense'])],
+        ])['type'];
+ 
+        $defaults = $type === 'expense' ? self::DEFAULT_EXPENSE_CATEGORIES : [];
+ 
+        // دسته‌های سیستمی (خرید انبار، فروش، بازگشت وجه…) خودکارند و قابل انتخاب نیستند
+        $custom = FinancialCategory::where('cafe_id', $request->user()->cafe_id)
+            ->where('type', $type)
+            ->where('is_system', false)
+            ->orderBy('name')
+            ->pluck('name')
+            ->all();
+ 
+        return response()->json([
+            'defaults' => $defaults,
+            'custom' => array_values(array_diff($custom, $defaults)),
+        ]);
+    }
+ 
 
     public function destroy(Request $request, FinancialTransaction $financialTransaction)
     {

@@ -8,12 +8,44 @@ use App\Models\Product;
 use App\Models\ProductIngredient;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\DB;
+
 
 class ProductIngredientController extends Controller
 {
-    public function index(Product $product)
+public function index(Request $request, Product $product)
     {
-        return $product->ingredients()->with('ingredient')->get();
+        $rows = $product->ingredients()->with('ingredient')->get();
+
+        // بها فقط برای مالک و مدیر (صندوق‌دار این پاسخ را هم می‌گیرد ولی قیمت خرید نباید ببیند)
+        if (! in_array($request->user()->role, ['owner', 'manager'], true)) {
+            return $rows;
+        }
+
+        // قیمت واحد آخرین خریدِ دارای قیمت هر ماده (بزرگ‌ترین id، بدون محدودیت تاریخ)
+        $latestIds = DB::table('inventory_transactions')
+            ->selectRaw('MAX(id)')
+            ->whereIn('item_id', $rows->pluck('ingredient_id'))
+            ->where('type', 'purchase')
+            ->where('quantity', '>', 0)
+            ->where('unit_cost', '>', 0)
+            ->groupBy('item_id');
+
+        $costs = DB::table('inventory_transactions')
+            ->whereIn('id', $latestIds)
+            ->pluck('unit_cost', 'item_id');
+
+        return $rows->map(function ($row) use ($costs) {
+            $unit = $costs[$row->ingredient_id] ?? null;
+
+            // null یعنی برای این ماده هنوز خریدی با قیمت ثبت نشده
+            $row->setAttribute('unit_cost', $unit !== null ? (float) $unit : null);
+            $row->setAttribute('line_cost', $unit !== null
+                ? round((float) $row->quantity_required * (float) $unit, 2)
+                : null);
+
+            return $row;
+        });
     }
 
     public function store(Request $request, Product $product)

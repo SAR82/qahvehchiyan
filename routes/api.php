@@ -1,5 +1,7 @@
 <?php
 
+
+use App\Http\Controllers\Api\PriceSuggestionController;
 use App\Http\Controllers\Api\DiscountCodeController;
 use App\Http\Controllers\Api\TableController;
 use App\Http\Controllers\Api\OrderTypeController;
@@ -54,16 +56,20 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
             Route::get('/products/{product}/ingredients', [ProductIngredientController::class, 'index']);
             Route::post('/products/{product}/ingredients', [ProductIngredientController::class, 'store']);
             Route::delete('/products/{product}/ingredients/{productIngredient}', [ProductIngredientController::class, 'destroy']);
+            Route::get('/pricing-settings', [PriceSuggestionController::class, 'showSettings']);
         });
 
         Route::middleware('check.permission:product.write')->group(function () {
             Route::post('/product-categories', [ProductCategoryController::class, 'store']);
             Route::put('/product-categories/{productCategory}', [ProductCategoryController::class, 'update']);
             Route::delete('/product-categories/{productCategory}', [ProductCategoryController::class, 'destroy']);
-
             Route::post('/products', [ProductController::class, 'store']);
             Route::put('/products/{product}', [ProductController::class, 'update']);
             Route::delete('/products/{product}', [ProductController::class, 'destroy']);
+            Route::get('/price-suggestions', [PriceSuggestionController::class, 'index']);
+            Route::post('/price-suggestions/{priceSuggestion}/apply', [PriceSuggestionController::class, 'apply']);
+            Route::post('/price-suggestions/{priceSuggestion}/reject', [PriceSuggestionController::class, 'reject']);
+            
         });
 
         Route::middleware('check.permission:inventory.read')->group(function () {
@@ -120,6 +126,7 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
             Route::get('/reports/low-stock', [ReportController::class, 'lowStock']);
             Route::get('/reports/orders', [ReportController::class, 'orders']);
             Route::get('/reports/payments-by-method', [ReportController::class, 'paymentsByMethod']);
+            Route::get('/reports/gross-profit', [ReportController::class, 'grossProfit']);
         });
 
         Route::middleware('check.permission:finance.read')->group(function () {
@@ -132,6 +139,7 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
         Route::middleware('check.permission:finance.write')->group(function () {
             Route::post('/financial-transactions', [FinancialTransactionController::class, 'store']);
             Route::delete('/financial-transactions/{financialTransaction}', [FinancialTransactionController::class, 'destroy']);
+            Route::get('/financial-categories', [FinancialTransactionController::class, 'categories']);
         });
 
         Route::middleware('check.permission:order.read')->group(function () {
@@ -158,6 +166,9 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
             Route::post('/discount-codes', [DiscountCodeController::class, 'store']);
             Route::put('/discount-codes/{discountCode}', [DiscountCodeController::class, 'update']);
         });
+        Route::middleware('check.permission:pricing.write')->group(function () {
+            Route::put('/pricing-settings', [PriceSuggestionController::class, 'updateSettings']);
+        });        
 
     });
 });
@@ -170,38 +181,38 @@ Route::prefix('admin')->group(function () {
     Route::middleware(['auth:admin', 'active.user'])->group(function () {
         Route::post('/logout', [AdminAuthController::class, 'logout']);
         Route::get('/me', [AdminAuthController::class, 'me']);
-        
+
+        // ----- هر دو نقش: مشاهده و تأیید/رد کافه -----
         Route::get('/dashboard', [CafeAdminController::class, 'dashboard']);
-        
         Route::get('/cafes', [CafeAdminController::class, 'index']);
-        Route::post('/cafes', [CafeAdminController::class, 'store']);
         Route::get('/cafes/{cafe}', [CafeAdminController::class, 'show']);
         Route::patch('/cafes/{cafe}/status', [CafeAdminController::class, 'updateStatus']);
-        
         Route::get('/cafes/{cafe}/products', [AdminCafeProductController::class, 'index']);
-        Route::post('/cafes/{cafe}/products', [AdminCafeProductController::class, 'store']);
-        Route::put('/cafes/{cafe}/products/{product}', [AdminCafeProductController::class, 'update']);
-        Route::delete('/cafes/{cafe}/products/{product}', [AdminCafeProductController::class, 'destroy']);
-        
         Route::get('/cafes/{cafe}/users', [AdminCafeUserController::class, 'index']);
-        Route::post('/cafes/{cafe}/users', [AdminCafeUserController::class, 'store']);
-        Route::put('/cafes/{cafe}/users/{user}', [AdminCafeUserController::class, 'update']);
-        Route::delete('/cafes/{cafe}/users/{user}', [AdminCafeUserController::class, 'destroy']);
-        Route::delete('/cafes/{cafe}', [CafeAdminController::class, 'destroy']);
-        Route::post('/cafes/{cafe}/activate-subscription', [CafeAdminController::class, 'activateSubscription']);
-        
-        
-        Route::delete('/plans/{plan}', [AdminPlanController::class, 'destroy']);
         Route::get('/plans', [AdminPlanController::class, 'index']);
-        Route::post('/plans', [AdminPlanController::class, 'store']);
-        Route::match(['put', 'patch'], '/plans/{plan}', [AdminPlanController::class, 'update']);
-        
-        
-        Route::post('/cafes/{cafe}/impersonate', [CafeAdminController::class, 'impersonate']);
 
-        
-        Route::get('/financial/summary', [AdminFinancialController::class, 'summary']);
-        Route::get('/financial/per-cafe', [AdminFinancialController::class, 'perCafe']);
+        // ----- فقط مدیر ارشد: ساخت/حذف، اشتراک، پلن‌ها، مالی، ورود به پنل کافه -----
+        Route::middleware('admin.role:super_admin')->group(function () {
+            Route::post('/cafes', [CafeAdminController::class, 'store']);
+            Route::delete('/cafes/{cafe}', [CafeAdminController::class, 'destroy']);
+            Route::post('/cafes/{cafe}/activate-subscription', [CafeAdminController::class, 'activateSubscription']);
+            Route::post('/cafes/{cafe}/impersonate', [CafeAdminController::class, 'impersonate']);
+
+            Route::post('/cafes/{cafe}/products', [AdminCafeProductController::class, 'store']);
+            Route::put('/cafes/{cafe}/products/{product}', [AdminCafeProductController::class, 'update']);
+            Route::delete('/cafes/{cafe}/products/{product}', [AdminCafeProductController::class, 'destroy']);
+
+            Route::post('/cafes/{cafe}/users', [AdminCafeUserController::class, 'store']);
+            Route::put('/cafes/{cafe}/users/{user}', [AdminCafeUserController::class, 'update']);
+            Route::delete('/cafes/{cafe}/users/{user}', [AdminCafeUserController::class, 'destroy']);
+
+            Route::post('/plans', [AdminPlanController::class, 'store']);
+            Route::match(['put', 'patch'], '/plans/{plan}', [AdminPlanController::class, 'update']);
+            Route::delete('/plans/{plan}', [AdminPlanController::class, 'destroy']);
+
+            Route::get('/financial/summary', [AdminFinancialController::class, 'summary']);
+            Route::get('/financial/per-cafe', [AdminFinancialController::class, 'perCafe']);
+        });
     });
 });
 

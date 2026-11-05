@@ -9,6 +9,7 @@ use App\Models\OrderItem;
 use App\Models\Payment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Models\InventoryTransaction;
 
 class ReportController extends Controller
 {
@@ -69,6 +70,151 @@ class ReportController extends Controller
             'to' => $to,
             'products' => $items,
         ]);
+    }
+
+    /**
+ * سود ناخالص فروش (تخمینی): فروش خالص هر محصول منهای بهای مواد رسپی
+ * بهای هر ماده = میانگین موزون خریدهای آن تا پایان بازه
+ */
+    public function grossProfit(Request $request)
+    {
+        $from = $request->query('from', now()->startOfMonth()->toDateString());
+        $to = $request->query('to', now()->toDateString());
+        $cafeId = $request->user()->cafe_id;
+
+// ۱) قیمت آخرین خرید هر ماده تا پایان بازه (متغیر برای سازگاری با بقیه‌ی کد همان $avgCost مانده)
+    $avgCost = InventoryTransaction::query()
+        ->join('inventory_items', 'inventory_items.id', '=', 'inventory_transactions.item_id')
+        ->where('inventory_items.cafe_id', $cafeId)
+        ->where('inventory_transactions.type', 'purchase')
+        ->whereNotNull('inventory_transactions.unit_cost')
+        ->where('inventory_transactions.quantity', '>', 0)
+        ->whereDate('inventory_transactions.created_at', '<=', $to)
+        ->orderBy('inventory_transactions.created_at')
+        ->orderBy('inventory_transactions.id')
+        ->get(['inventory_transactions.item_id', 'inventory_transactions.unit_cost'])
+        ->groupBy('item_id')
+        ->map(fn ($rows) => (float) $rows->last()->unit_cost);
+
+        // ۲) رسپی محصولات این کافه
+        $recipes = DB::table('product_ingredients')
+            ->join('products', 'products.id', '=', 'product_ingredients.product_id')
+            ->where('products.cafe_id', $cafeId)
+            ->select('product_ingredients.product_id', 'product_ingredients.ingredient_id', 'product_ingredients.quantity_required')
+            ->get()
+            ->groupBy('product_id');
+
+        // ۳) سفارش‌های پرداخت‌شده‌ی بازه (همان شرط گزارش فروش)
+        $orders = Order::query()
+            ->where('cafe_id', $cafeId)
+            ->where('status', 'paid')
+            ->whereDate('created_at', '>=', $from)
+            ->whereDate('created_at', '<=', $to)
+            ->with('items.product')
+            ->get();
+
+        $unitCostCache = []; // product_id => ['cost' => float|null, 'reason' => string|null]
+        $stats = [];
+        $mismatched = 0;
+
+        foreach ($orders as $order) {
+            $discount = (float) $order->discount_percentage;
+            $taxRate = (float) $order->tax_percentage;
+            $discountedSum = 0.0;
+            $taxableSum = 0.0;
+
+            foreach ($order->items as $item) {
+                $product = $item->product;
+                if (! $product) {
+                    continue;
+                }
+
+                $gross = (float) $item->quantity * (float) $item->unit_price;
+                $net = $product->is_discountable ? $gross * (1 - $discount / 100) : $gross;
+
+                $discountedSum += $net;
+                if (! $product->is_tax_exempt) {
+                    $taxableSum += $net;
+                }
+
+                if (! array_key_exists($product->id, $unitCostCache)) {
+                    $unitCostCache[$product->id] = $this->recipeUnitCost($recipes->get($product->id), $avgCost);
+                }
+
+                $stats[$product->id] ??= ['id' => $product->id, 'name' => $product->name, 'quantity' => 0, 'revenue' => 0.0];
+                $stats[$product->id]['quantity'] += (int) $item->quantity;
+                $stats[$product->id]['revenue'] += $net;
+            }
+
+            // بررسی هم‌خوانی فرض تخفیف/مالیات با مبلغ واقعی ثبت‌شده
+            $expected = $discountedSum + $taxableSum * $taxRate / 100;
+            if (abs($expected - (float) $order->total_amount) > 1) {
+                $mismatched++;
+            }
+        }
+
+        $products = [];
+        $unknown = [];
+        $totRevenue = 0.0;
+        $totCost = 0.0;
+
+        foreach ($stats as $id => $row) {
+            $uc = $unitCostCache[$id];
+
+            if ($uc['cost'] === null) {
+                $unknown[] = [
+                    'id' => $row['id'], 'name' => $row['name'], 'quantity' => $row['quantity'],
+                    'revenue' => round($row['revenue'], 2), 'reason' => $uc['reason'],
+                ];
+                continue;
+            }
+
+            $cost = $uc['cost'] * $row['quantity'];
+            $profit = $row['revenue'] - $cost;
+            $totRevenue += $row['revenue'];
+            $totCost += $cost;
+
+            $products[] = [
+                'id' => $row['id'], 'name' => $row['name'], 'quantity' => $row['quantity'],
+                'revenue' => round($row['revenue'], 2), 'unit_cost' => round($uc['cost'], 2),
+                'cost' => round($cost, 2), 'profit' => round($profit, 2),
+                'margin_percent' => $row['revenue'] > 0 ? round($profit / $row['revenue'] * 100, 1) : 0,
+            ];
+        }
+
+        usort($products, fn ($a, $b) => $b['profit'] <=> $a['profit']);
+
+        return response()->json([
+            'from' => $from,
+            'to' => $to,
+            'totals' => [
+                'revenue' => round($totRevenue, 2),
+                'cost' => round($totCost, 2),
+                'profit' => round($totRevenue - $totCost, 2),
+                'margin_percent' => $totRevenue > 0 ? round(($totRevenue - $totCost) / $totRevenue * 100, 1) : 0,
+            ],
+            'products' => $products,
+            'unknown_products' => $unknown,
+            'check' => ['orders' => $orders->count(), 'mismatched_orders' => $mismatched],
+        ]);
+    }
+
+    /** بهای مواد یک واحد محصول؛ اگر رسپی یا قیمت خرید یکی از مواد نباشد null */
+    private function recipeUnitCost($ingredients, $avgCost): array
+    {
+        if (! $ingredients || $ingredients->isEmpty()) {
+            return ['cost' => null, 'reason' => 'no_recipe'];
+        }
+
+        $sum = 0.0;
+        foreach ($ingredients as $ing) {
+            if (! isset($avgCost[$ing->ingredient_id])) {
+                return ['cost' => null, 'reason' => 'no_purchase'];
+            }
+            $sum += (float) $ing->quantity_required * (float) $avgCost[$ing->ingredient_id];
+        }
+
+        return ['cost' => $sum, 'reason' => null];
     }
 
     /**

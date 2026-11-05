@@ -28,6 +28,24 @@ class SmsService
         ], $mobile);
     }
 
+    /** ارسال با هر قالب وریفای (مثلاً هشدار موجودی) */
+    public function sendTemplate(string $mobile, int|string|null $templateId, array $params): bool
+    {
+        if (! $templateId) {
+            Log::warning('SMS.ir template id not configured.');
+            return false;
+        }
+
+        return $this->post('verify', [
+            'mobile' => $mobile,
+            'templateId' => (int) $templateId,
+            'parameters' => collect($params)
+                ->map(fn ($value, $name) => ['name' => (string) $name, 'value' => (string) $value])
+                ->values()
+                ->all(),
+        ], $mobile);
+    }
+
     /** ارسال پیام متنی عادی (مثلاً هشدار موجودی) */
     public function send(string $receptor, string $message): bool
     {

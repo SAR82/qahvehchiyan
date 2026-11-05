@@ -6,12 +6,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class Cafe extends Model
 {
-    protected $fillable = ['name', 'owner_id', 'status', 'tax_rate'];
+    protected $fillable = ['name', 'owner_id', 'status', 'tax_rate', 'pricing_method', 'pricing_value'];
 
     protected function casts(): array
     {
         return [
             'tax_rate' => 'decimal:2',
+            'pricing_value' => 'decimal:3',
         ];
     }
 
