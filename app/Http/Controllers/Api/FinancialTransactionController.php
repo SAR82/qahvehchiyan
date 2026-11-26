@@ -23,6 +23,7 @@ class FinancialTransactionController extends Controller
         'تبلیغات و بازاریابی',
         'مالیات و عوارض',
     ];
+
     public function index(Request $request)
     {
         $query = FinancialTransaction::where('cafe_id', $request->user()->cafe_id)
@@ -32,7 +33,14 @@ class FinancialTransactionController extends Controller
         if ($request->filled('to')) $query->whereDate('occurred_at', '<=', $request->date('to'));
         if ($request->filled('type')) $query->where('type', $request->string('type'));
 
-        return $query->latest('occurred_at')->paginate(30);
+        // فیلتر دسته با نام (نام دسته در هر کافه یکتا است)
+        if ($request->filled('category')) {
+            $name = $request->string('category')->toString();
+            $query->whereHas('category', fn ($q) => $q->where('name', $name));
+        }
+
+        // id برای ترتیب پایدار تراکنش‌های هم‌تاریخ بین صفحه‌ها
+        return $query->orderByDesc('occurred_at')->orderByDesc('id')->paginate(30);
     }
 
     public function store(Request $request)
@@ -170,6 +178,51 @@ class FinancialTransactionController extends Controller
 
             return response()->json($payload);
         }
+
+
+    /**
+     * سری روزانه‌ی درآمد و هزینه برای نمودارها. گروه‌بندی هفته/ماه شمسی در فرانت انجام می‌شود.
+     * inventory = هزینه‌ی خرید انبار (ثبت خودکار از فاکتور انبار).
+     */
+    public function series(Request $request)
+    {
+        $data = $request->validate([
+            'from' => ['required', 'date'],
+            'to' => ['required', 'date', 'after_or_equal:from'],
+        ]);
+
+        if (\Illuminate\Support\Carbon::parse($data['from'])->diffInDays($data['to']) > 800) {
+            return response()->json(['message' => 'بازه‌ی نمودار حداکثر ۸۰۰ روز است.'], 422);
+        }
+
+        $rows = FinancialTransaction::where('cafe_id', $request->user()->cafe_id)
+            ->whereBetween('occurred_at', [$data['from'], $data['to']])
+            ->selectRaw("DATE(occurred_at) as d,
+                SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income,
+                SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense,
+                SUM(CASE WHEN type = 'expense' AND source_type = 'inventory_transaction' THEN amount ELSE 0 END) as inventory")
+            ->groupBy('d')
+            ->orderBy('d')
+            ->get()
+            ->map(fn ($r) => [
+                'd' => (string) $r->d,
+                'income' => (float) $r->income,
+                'expense' => (float) $r->expense,
+                'inventory' => (float) $r->inventory,
+            ]);
+
+        return response()->json(['from' => $data['from'], 'to' => $data['to'], 'rows' => $rows]);
+    }
+
+    /** همه‌ی دسته‌های این کافه (حتی سیستمی) برای فیلتر فهرست تراکنش‌ها */
+    public function allCategories(Request $request)
+    {
+        return FinancialCategory::where('cafe_id', $request->user()->cafe_id)
+            ->orderBy('type')
+            ->orderBy('name')
+            ->get(['name', 'type']);
+    }
+
 
     public function summary(Request $request)
     {

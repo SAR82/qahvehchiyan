@@ -133,13 +133,15 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
             Route::get('/financial-transactions', [FinancialTransactionController::class, 'index']);
             Route::get('/financial-summary', [FinancialTransactionController::class, 'summary']);
             Route::get('/financial-transactions/{financialTransaction}/details', [FinancialTransactionController::class, 'details']);
-
+            Route::get('/financial-summary/series', [FinancialTransactionController::class, 'series']);
+            Route::get('/financial-categories/all', [FinancialTransactionController::class, 'allCategories']);
         });
         
         Route::middleware('check.permission:finance.write')->group(function () {
             Route::post('/financial-transactions', [FinancialTransactionController::class, 'store']);
             Route::delete('/financial-transactions/{financialTransaction}', [FinancialTransactionController::class, 'destroy']);
             Route::get('/financial-categories', [FinancialTransactionController::class, 'categories']);
+            Route::get('/reports/busy-hours', [ReportController::class, 'busyHours']);
         });
 
         Route::middleware('check.permission:order.read')->group(function () {

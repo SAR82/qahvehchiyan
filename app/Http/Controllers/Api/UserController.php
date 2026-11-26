@@ -17,6 +17,7 @@ class UserController extends Controller
 
     public function store(Request $request)
     {
+        $request->merge(['phone' => $this->normalizePhone((string) $request->input('phone'))]);
         $data = $request->validate([
             'phone' => ['required', 'string', 'unique:users,phone'],
             'password' => ['required', 'string', Password::min(6)],
@@ -97,5 +98,18 @@ class UserController extends Controller
         if ($user->cafe_id !== $request->user()->cafe_id) {
             abort(404);
         }
+    }
+
+        // ارقام فارسی و عربی را لاتین می‌کند و فاصله‌ها را برمی‌دارد (صفحه‌ی ورود هم همین کار را می‌کند)
+    private function normalizePhone(string $phone): string
+    {
+        $phone = strtr($phone, [
+            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
+            '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
+            '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+        ]);
+
+        return preg_replace('/\s+/', '', $phone);
     }
 }

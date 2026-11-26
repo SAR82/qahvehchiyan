@@ -11,7 +11,7 @@ use App\Models\Contribution;
 
 class FinancialLedgerService
 {
-    public function recordSale(Payment $payment): FinancialTransaction
+     public function recordSale(Payment $payment, ?int $userId = null): FinancialTransaction
     {
         $order = $payment->order;
         $category = $this->systemCategory($order->cafe_id, 'income', 'فروش');
@@ -25,7 +25,7 @@ class FinancialLedgerService
             'source_type' => 'payment',
             'source_id' => $payment->id,
             'occurred_at' => now()->toDateString(),
-            'created_by' => $order->created_by,
+            'created_by' => $userId ?? $order->created_by,
         ]);
     }
 

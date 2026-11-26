@@ -57,8 +57,7 @@ class PaymentController extends Controller
                 $this->deductIngredientsForOrder($order, $request->user()->id);
             }
 
-            app(FinancialLedgerService::class)->recordSale($payment);
-
+            app(FinancialLedgerService::class)->recordSale($payment, $request->user()->id);
             return $payment;
         });
 
@@ -80,7 +79,8 @@ class PaymentController extends Controller
             'method' => ['required', Rule::in(['cash', 'manual_card_reader'])],
         ]);
 
-        $refund = DB::transaction(function () use ($order, $data) {
+        $refund = DB::transaction(function () use ($order, $data, $request)  {
+
             $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
 
             $paid = $order->paidTotal();
@@ -100,8 +100,8 @@ class PaymentController extends Controller
                 'status' => 'success',
             ]);
 
-            app(FinancialLedgerService::class)->recordRefund($refund);
-
+            app(FinancialLedgerService::class)->recordRefund($refund, $request->user()->id);
+            
             return $refund;
         });
 

@@ -350,4 +350,46 @@ class ReportController extends Controller
             'by_method' => $byMethod,
         ]);
     }
+
+    /**
+     * ساعت‌های شلوغ و روزهای هفته؛ تعداد سفارش‌های پرداخت‌شده در بازه.
+     * weekday: ۰ = شنبه ... ۶ = جمعه
+     */
+    public function busyHours(Request $request)
+    {
+        $from = $request->query('from', now()->startOfMonth()->toDateString());
+        $to = $request->query('to', now()->toDateString());
+
+        $base = Order::where('status', 'paid')
+            ->whereDate('created_at', '>=', $from)
+            ->whereDate('created_at', '<=', $to);
+
+        $hours = (clone $base)
+            ->selectRaw('HOUR(created_at) as hour, COUNT(*) as orders')
+            ->groupBy('hour')
+            ->pluck('orders', 'hour');
+
+        // DAYOFWEEK در MySQL: ۱ = یکشنبه ... ۷ = شنبه
+        $days = (clone $base)
+            ->selectRaw('DAYOFWEEK(created_at) as dow, COUNT(*) as orders')
+            ->groupBy('dow')
+            ->pluck('orders', 'dow');
+
+        $weekdays = [];
+        foreach ([7, 1, 2, 3, 4, 5, 6] as $i => $dow) {
+            $weekdays[] = ['weekday' => $i, 'orders' => (int) ($days[$dow] ?? 0)];
+        }
+
+        $hourRows = [];
+        for ($h = 0; $h < 24; $h++) {
+            $hourRows[] = ['hour' => $h, 'orders' => (int) ($hours[$h] ?? 0)];
+        }
+
+        return response()->json([
+            'from' => $from,
+            'to' => $to,
+            'hours' => $hourRows,
+            'weekdays' => $weekdays,
+        ]);
+    }
 }
