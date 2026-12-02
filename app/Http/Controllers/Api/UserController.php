@@ -19,6 +19,7 @@ class UserController extends Controller
     {
         $request->merge(['phone' => $this->normalizePhone((string) $request->input('phone'))]);
         $data = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
             'phone' => ['required', 'string', 'unique:users,phone'],
             'password' => ['required', 'string', Password::min(6)],
             'role' => ['required', Rule::in(['owner', 'manager', 'cashier', 'warehouse_keeper'])],
@@ -26,6 +27,7 @@ class UserController extends Controller
 
         $user = User::create([
             'cafe_id' => $request->user()->cafe_id,
+            'name' => trim($data['name']),
             'phone' => $data['phone'],
             'password' => bcrypt($data['password']),
             'role' => $data['role'],
@@ -46,6 +48,7 @@ class UserController extends Controller
         $this->authorizeSameCafe($request, $user);
 
         $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:100'],
             'role' => ['sometimes', 'required', Rule::in(['owner', 'manager', 'cashier', 'warehouse_keeper'])],
             'is_active' => ['sometimes', 'boolean'],
             'password' => ['sometimes', 'required', 'string', Password::min(6)],

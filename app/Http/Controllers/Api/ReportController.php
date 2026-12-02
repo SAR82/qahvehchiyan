@@ -295,7 +295,7 @@ class ReportController extends Controller
 
         $query = Order::whereDate('created_at', '>=', $from)
             ->whereDate('created_at', '<=', $to)
-            ->with('items.product', 'orderType', 'table');
+            ->with('items.product', 'creator:id,name,phone', 'orderType', 'table');
 
         if ($request->filled('table_id')) {
             $query->where('table_id', $request->query('table_id'));
