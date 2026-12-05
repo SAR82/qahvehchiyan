@@ -69,6 +69,8 @@ Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
             Route::get('/price-suggestions', [PriceSuggestionController::class, 'index']);
             Route::post('/price-suggestions/{priceSuggestion}/apply', [PriceSuggestionController::class, 'apply']);
             Route::post('/price-suggestions/{priceSuggestion}/reject', [PriceSuggestionController::class, 'reject']);
+            Route::post('/products/{product}/image', [ProductController::class, 'uploadImage']);
+            Route::delete('/products/{product}/image', [ProductController::class, 'destroyImage']);            
             
         });
 

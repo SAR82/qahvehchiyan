@@ -14,6 +14,7 @@ return new class extends Migration
             $table->foreignId('category_id')->nullable()
                   ->constrained('product_categories')->onDelete('set null');
             $table->string('name');
+            $table->string('image_path')->nullable();
             $table->decimal('price', 12, 2);
             $table->boolean('is_active')->default(true);
             $table->enum('product_type', ['drink', 'food', 'packaged', 'other']);

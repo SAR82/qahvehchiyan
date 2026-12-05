@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 class Product extends Model
 {
     use BelongsToCafe;
+    protected $appends = ['image_url'];
     protected $fillable = ['cafe_id', 'category_id', 'name', 'price', 'is_active', 'product_type', 'is_tax_exempt', 'is_discountable'];
 
     protected function casts(): array
@@ -38,5 +39,11 @@ class Product extends Model
     public function orderItems()
     {
         return $this->hasMany(OrderItem::class);
+    }
+    
+        // آدرس کامل عکس (از همان دامنه‌ای که درخواست می‌آید)؛ بدون عکس: null
+    public function getImageUrlAttribute(): ?string
+    {
+        return $this->image_path ? url($this->image_path) : null;
     }
 }
