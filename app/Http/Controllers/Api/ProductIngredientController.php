@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 class ProductIngredientController extends Controller
 {
-public function index(Request $request, Product $product)
+    public function index(Request $request, Product $product)
     {
         $rows = $product->ingredients()->with('ingredient')->get();
 
@@ -53,14 +53,20 @@ public function index(Request $request, Product $product)
         $data = $request->validate([
             'ingredient_id' => ['required', Rule::exists('inventory_items', 'id')],
             'quantity_required' => ['required', 'numeric', 'min:0.001'],
+            'show_in_menu' => ['sometimes', 'boolean'],   // ← خط جدید
         ]);
 
-        // اطمینان از اینکه کالای انبار متعلق به همین کافه است
+        
         $item = InventoryItem::findOrFail($data['ingredient_id']);
+
+        $values = ['quantity_required' => $data['quantity_required']];
+        if (array_key_exists('show_in_menu', $data)) {
+            $values['show_in_menu'] = $data['show_in_menu'];
+        }
 
         $ingredient = ProductIngredient::updateOrCreate(
             ['product_id' => $product->id, 'ingredient_id' => $item->id],
-            ['quantity_required' => $data['quantity_required']]
+            $values
         );
 
         return response()->json($ingredient->load('ingredient'), 201);

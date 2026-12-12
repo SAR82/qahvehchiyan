@@ -32,6 +32,7 @@ class ProductController extends Controller
             'price' => ['required', 'numeric', 'min:0'],
             'product_type' => ['required', Rule::in(['drink', 'food', 'packaged', 'other'])],
             'is_active' => ['sometimes', 'boolean'],
+            'show_in_menu' => ['sometimes', 'boolean'],
             'is_tax_exempt' => ['sometimes', 'boolean'],
             'is_discountable' => ['sometimes', 'boolean'],
         ]);
@@ -58,6 +59,7 @@ class ProductController extends Controller
             'price' => ['sometimes', 'required', 'numeric', 'min:0'],
             'product_type' => ['sometimes', 'required', Rule::in(['drink', 'food', 'packaged', 'other'])],
             'is_active' => ['sometimes', 'boolean'],
+            'show_in_menu' => ['sometimes', 'boolean'],
             'is_discountable' => ['sometimes', 'boolean'],
         ]);
 

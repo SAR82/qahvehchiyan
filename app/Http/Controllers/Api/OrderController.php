@@ -19,7 +19,7 @@ class OrderController extends Controller
     public function index(Request $request)
     {
         $query = Order::query()
-            ->with('items.product', 'creator', 'orderType', 'table', 'discountCode')
+            ->with('items.product', 'creator:id,name,phone', 'orderType', 'table', 'discountCode')
             ->withSum(['payments as paid_total' => fn ($q) => $q->where('status', 'success')], 'amount');
 
         if ($request->has('status')) {

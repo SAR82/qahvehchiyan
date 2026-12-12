@@ -9,7 +9,7 @@ class Product extends Model
 {
     use BelongsToCafe;
     protected $appends = ['image_url'];
-    protected $fillable = ['cafe_id', 'category_id', 'name', 'price', 'is_active', 'product_type', 'is_tax_exempt', 'is_discountable'];
+    protected $fillable = ['cafe_id', 'category_id', 'name', 'price', 'is_active', 'product_type', 'is_tax_exempt', 'is_discountable', 'show_in_menu'];
 
     protected function casts(): array
     {
@@ -18,6 +18,7 @@ class Product extends Model
             'price' => 'decimal:2',
             'is_tax_exempt' => 'boolean',
             'is_discountable' => 'boolean',
+            'show_in_menu' => 'boolean',
         ];
     }
 

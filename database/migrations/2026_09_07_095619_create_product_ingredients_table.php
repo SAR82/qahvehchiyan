@@ -13,6 +13,7 @@ return new class extends Migration
             $table->foreignId('product_id')->constrained('products')->onDelete('cascade');
             $table->foreignId('ingredient_id')->constrained('inventory_items')->onDelete('cascade');
             $table->decimal('quantity_required', 12, 3);
+            $table->boolean('show_in_menu')->default(true);
             $table->timestamps();
         });
     }
